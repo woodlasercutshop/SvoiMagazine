@@ -1,3 +1,4 @@
+import './protect.js';
 import './style.css';
 import screens from './screens.json';
 import { bindScreen } from './bind.js';
