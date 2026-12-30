@@ -7,6 +7,7 @@ export const APPS = {
   bot: { fn: ['site-bot'], db: ['base', 'bot'] },
   zharnama: { fn: [], db: ['base', 'zharnama'] },
   market: { fn: [], db: ['base', 'market'] },
+  diamond: { fn: [], db: ['base', 'diamond'] },
 };
 const fn = app => ({ name: 'fn', setup(b) {
   b.onResolve({ filter: /^app:/ }, a => ({ path: a.path, namespace: 'app' }));

@@ -22,7 +22,7 @@ import builtins, datetime, getpass, hashlib, io, json, os, pwd, re, secrets, shu
 
 GH = 'https://codeload.github.com/woodlasercutshop/%s/tar.gz/refs/heads/%s'
 # Проекты Supabase, из которых идут данные: номер проекта, область, название.
-FROM = {'shop': ('diolhyjjjkvzlnxosvpb', 'eu-central-1', 'Jasmine (раньше Server Shop)'), 'zharnama': ('jihfextktdulgfgunzbz', 'eu-central-1', 'ShielyZharnama')}
+FROM = {'shop': ('diolhyjjjkvzlnxosvpb', 'eu-central-1', 'Jasmine (раньше Server Shop)'), 'zharnama': ('jihfextktdulgfgunzbz', 'eu-central-1', 'ShielyZharnama'), 'diamond': ('gkwjmovuvuxzwowmspke', 'eu-central-1', 'Diamond')}
 HOST = 'https://%s.supabase.co'
 TLS = 'verify-ca'                       # программа соединяется с базой только при верном сертификате Supabase
 CA = '''-----BEGIN CERTIFICATE-----
@@ -70,6 +70,12 @@ APPS['zharnama'] = {'title': 'ShielyZharnama', 'cmd': 'zharnama', 'home': ('Shie
 # «Свой магазин» работал без базы. База создаётся здесь новой, переносить нечего. Готовые страницы собирает GitHub в ветку home-pages.
 APPS['market'] = {'title': '«Свой магазин»', 'cmd': 'market', 'home': ('SvoiMagazine', 'home-server'), 'pages': ('SvoiMagazine', 'home-pages'), 'path': '/SvoiMagazine', 'repo': 'SvoiMagazine', 'sub': '', 'guard': None, 'see': b'id="app"', 'config': None, 'sw': False,
     'src': None, 'count': (('Товаров', 'public.products'), ('Заказов', 'public.orders')), 'probe': ('/rest/v1/categories?select=id&limit=1', None, b'[')}
+# DIAMOND: одна таблица с подписанными записями. Записи переносятся без единого изменения, иначе подпись мастера не совпадёт.
+# Имена, телефоны, письма и заказы сервер выдаёт только мастеру и самому клиенту, после проверки входа.
+APPS['diamond'] = {'title': 'DIAMOND', 'cmd': 'diamond', 'home': ('Diamond', 'home-server'), 'path': '/Diamond', 'repo': 'Diamond', 'sub': '', 'guard': 'protect.js', 'need': b'dia_book', 'config': None,
+    'patch': (('config.js', rb"(?m)^\s*url: '[^']*',", "  url: location.origin + '/Diamond',"), ('config.js', rb"(?m)^\s*key: '[^']*',", "  key: 'home',"),
+              ('index.html', rb"connect-src 'self'[^;]*;", "connect-src 'self' https://*.ts.net:10000 wss://*.ts.net:10000;")),
+    'src': 'diamond', 'schemas': ('public',), 'public': None, 'sig': None, 'raw': True, 'tables': ['public.dia'], 'push': None, 'buckets': (), 'count': (('Записей', 'public.dia'),), 'probe': ('/rest/v1/dia?select=id&limit=1', None, b'[')}
 # Бот только читает магазины этого ноутбука: заказы, заявки, чаты. @: схема магазина.
 WATCH = r'''select jsonb_build_object('staff', (select coalesce(jsonb_agg(jsonb_build_object('phone', phone, 'role', role)), '[]') from @.users where role in ('seller','developer') and not blocked), 'items', (select coalesce(jsonb_agg(z.j order by z.at), '[]') from (
       select created_at at, jsonb_build_object('kind', case when kind = 'custom' then 'custom' else 'order' end, 'key', 'order:' || id, 'no', no::text, 'sum', total, 'at', created_at,
@@ -124,7 +130,8 @@ def sig_sql(app):
     return 'select md5((select json_build_object(' + ','.join(q) + ')::text) sig'.replace('::text) sig', ')::text)')
 
 
-SPECIAL = {'auth.users': '(select id, email, encrypted_password, email_confirmed_at, last_sign_in_at, created_at, updated_at from auth.users where email is not null)',
+SPECIAL = {'public.dia': '(select id, coll, data, u from public.dia)',
+           'auth.users': '(select id, email, encrypted_password, email_confirmed_at, last_sign_in_at, created_at, updated_at from auth.users where email is not null)',
            'auth.tokens': '(select r.token, r.user_id, r.updated_at from auth.refresh_tokens r join auth.users u on u.id::text = r.user_id where not r.revoked)'}
 
 
@@ -133,7 +140,7 @@ def read_sql(app):
     seq = ','.join(f"'{x}'" for x in a['schemas'])
     files = f"(select coalesce(json_agg(json_build_object('b', bucket_id, 'n', name, 's', (metadata->>'size')::bigint)), '[]') from storage.objects where bucket_id in ({','.join(repr(b) for b in a['buckets'])}))" if a['buckets'] else "'[]'::json"
     rows = ' union all '.join(f"select '{t}' t, (select coalesce(json_agg(x), '[]') from {SPECIAL.get(t, t)} x) r" for t in a['tables'])
-    return f"""select json_build_object('at', now(), 'sig', ({sig_sql(app)}),
+    return f"""select json_build_object('at', now(), 'sig', ({sig_sql(app) if a['sig'] else 'null'}),
  'seq', (select coalesce(json_object_agg(schemaname || '.' || sequencename, last_value), '{{}}') from pg_sequences where schemaname in ({seq}) and last_value is not null),
  'files', {files}, 'tables', (select json_object_agg(t, r) from ({rows}) q));"""
 
@@ -358,6 +365,8 @@ def fetch():
                     raise ValueError('нет файлов: ' + ', '.join(miss))
                 if guard and not re.search(rb'<script src="' + guard.encode() + rb'(\?[^"]*)?">', files['index.html']):
                     raise ValueError('нет защиты от копирования')
+                if A.get('need') and A['need'] not in files['index.html']:
+                    raise ValueError('старый вид страницы: он не проверяет права на сервере')
                 if (A.get('sw', True) and len(mark.findall(files['sw.js'])) != 1) or files['index.html'].count(b'<head>') != 1:
                     raise ValueError('другой вид файлов страницы')
                 # База стоит на том же адресе, что и страницы. Память приложения не должна хранить ответы базы.
@@ -598,6 +607,7 @@ def ask_data():
             seen += f'\n    {host}: {err.split("failed:")[-1].strip().splitlines()[0][:160] if err else "нет ответа"}'
         else:
             print('    Адрес базы не найден сам.' + seen)
+            print('    Проект на паузе? Сообщите об этом Claude.')
             print('    Откройте Supabase. Нажмите Connect. Выберите Session pooler. Скопируйте строку.')
             try:
                 m = re.search(r'aws-\d+-[a-z0-9-]+\.pooler\.supabase\.com', input('    Вставьте строку сюда: '))
@@ -614,7 +624,7 @@ def sync(live=False):
         stop(f'{A["title"]} уже работает на этом ноутбуке. Повторный перенос сотрёт новые заказы. Данные не изменены.')
     url, old, ORDER = base_url(), HOST % FROM[A['src']][0], A['tables']
     text = ask_data().decode()
-    data = json.loads(text.replace(old, url).replace(old.replace('/', r'\/'), url) if A['repo'] else text)   # адреса фото ведут на свой сервер
+    data = json.loads(text.replace(old, url).replace(old.replace('/', r'\/'), url) if not A.get('raw') else text)   # адреса фото ведут на свой сервер
     if data.get('sig') != A['sig']:
         stop('База в Supabase изменилась после подготовки переноса. Данные не записаны. Сообщите об этом Claude.')
     T = data['tables']
@@ -1096,6 +1106,7 @@ def status():
         print(f'  База:   {USER}, только для бота.')
         return
     print(f'  Адрес:  {url}/')
+    print('          Не копируйте адрес с этого экрана: экран делит его на две строки. Откройте ссылку из чата.')
     print('  Режим:  ' + {'live': 'рабочий, ОТКРЫТ ДЛЯ ВСЕХ' if handlers()[1] else 'рабочий, закрыт для других', 'check': 'проверка, виден только в вашей сети Tailscale'}.get(mode, 'данных ещё нет'))
     if not A.get('db', True):
         s = json.load(open(DATA + '/stores.json')) if os.path.exists(DATA + '/stores.json') else {}

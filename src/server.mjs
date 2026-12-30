@@ -5,6 +5,8 @@
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import crypto from 'node:crypto'; import zlib from 'node:zlib'; import { promisify } from 'node:util';
 import postgres from 'postgres';
 import { relations, parse, build } from './embed.mjs';
+import * as live from './live.mjs';
+import { dia } from './dia.mjs';
 import { parts } from 'app:parts';   // функции только этого магазина
 
 const E = process.env, FILES = E.SHOP_FILES, WWW = E.SHOP_WWW, SOCK = E.SHOP_SOCK, BASE = E.SHOP_BASE.replace(/\/+$/, ''), IN = 'http://home', TG = E.SHOP_TELEGRAM || 'https://api.telegram.org';
@@ -14,7 +16,7 @@ const SERVICE = 'home-' + crypto.randomBytes(32).toString('hex');
 const log = (...a) => console.log(...a), br = promisify(zlib.brotliCompress), gz = promisify(zlib.gzip), sleep = ms => new Promise(r => setTimeout(r, ms));
 let JWT, LIVE = false;
 // Особенности магазинов. Имя APP задаёт сборка.
-const IS = { rise: APP === 'rise', wood: APP === 'woodlasercut', jasmin: APP === 'jasmin', bot: APP === 'bot', zharnama: APP === 'zharnama', market: APP === 'market' };
+const IS = { rise: APP === 'rise', wood: APP === 'woodlasercut', jasmin: APP === 'jasmin', bot: APP === 'bot', zharnama: APP === 'zharnama', market: APP === 'market', diamond: APP === 'diamond' };
 
 // ---------- Ответы ----------
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, prefer, accept, range, range-unit, x-client-info, accept-profile, content-profile, x-supabase-api-version', 'Access-Control-Allow-Methods': 'GET, HEAD, POST, PATCH, PUT, DELETE, OPTIONS', 'Access-Control-Max-Age': '86400', 'Access-Control-Expose-Headers': 'content-range' };
@@ -318,14 +320,15 @@ async function route(req, ip) {
   try {
     if (p.startsWith('/functions/v1/')) return await functions(req, url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    w = p.startsWith('/auth/v1/token') || p === '/auth/v1/signup' || p.startsWith('/storage/v1/object/public/') ? ANON : who(req.headers);
+    w = IS.diamond || p.startsWith('/auth/v1/token') || p === '/auth/v1/signup' || p.startsWith('/storage/v1/object/public/') ? ANON : who(req.headers);
+    if (IS.diamond) { if (p.startsWith('/rest/v1/')) return await DIA(req, url, ip); throw new Bad(404, 'Not found'); }   // DIAMOND: свои правила доступа
     if (p.startsWith('/rest/v1/')) return await rest(req, url, w);
     if ((IS.jasmin || IS.market) && p.startsWith('/auth/v1/')) return await auth(req, url, w, ip);
     if (p.startsWith('/storage/v1/')) return await storage(req, url, w, ip);
     throw new Bad(404, 'Not found');
   } catch (e) { return e instanceof SyntaxError || e instanceof URIError ? reply({ message: 'Invalid request' }, 400) : fail(e, w); }
 }
-const MAX = 9 << 20;
+let DIA; const MAX = (IS.diamond ? 40 : 9) << 20;
 async function serve(q, s) {
   const url = new URL(q.url, IN), p = url.pathname;
   if (p === '/health') { try { await sql`select 1 from home.kv limit 1`; s.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return s.end('{"ok":true}'); } catch (e) { console.error('База:', e.message); s.writeHead(503); return s.end('{"ok":false}'); } }
@@ -348,11 +351,16 @@ async function serve(q, s) {
 fs.mkdirSync(FILES, { recursive: true, mode: 0o700 });
 for (let i = 0; ; i++) { try { await sql`select 1`; break; } catch (e) { if (i > 20) { console.error('База:', e.message); process.exit(1); } await sleep(1500); } }
 JWT = await kv('jwt'); if (!JWT) { await kv('jwt', crypto.randomBytes(48).toString('base64url')); JWT = await kv('jwt'); }
+if (IS.diamond) DIA = dia({ sql, key: JWT, www: WWW, Bad, reply, busy, peek, clear: k => HITS.delete(k) });
 await catalog(); boot(); LIVE = await kv('mode') === 'live';
 await sql.listen('home_net', () => queue());
 fs.rmSync(SOCK, { force: true });
 const srv = http.createServer((q, s) => serve(q, s).catch(e => { console.error('Запрос:', e.message); if (!s.headersSent) s.writeHead(500, { ...CORS, 'Content-Type': 'application/json' }); s.end('{"message":"Server error"}'); }));
+if (IS.diamond) {
+  await sql.listen('home_live', live.tell);
+  srv.on('upgrade', (q, c, head) => { if (!q.url.startsWith('/realtime/v1/websocket') || (!LIVE && q.headers['tailscale-funnel-request'])) return c.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); live.join(q, c, head); });
+}
 srv.requestTimeout = 90000; srv.headersTimeout = 15000; srv.keepAliveTimeout = 65000; srv.listen(SOCK, () => { fs.chmodSync(SOCK, 0o600); log(`Сервер ${APP} готов. Режим: ${LIVE ? 'рабочий' : 'проверка'}.`); });
 clock(); poll();
-const stop = () => { srv.close(); srv.closeIdleConnections(); setTimeout(() => process.exit(0), 4000).unref(); sql.end({ timeout: 3 }).finally(() => process.exit(0)); }; process.on('SIGTERM', stop); process.on('SIGINT', stop);
+const stop = () => { live.close(); srv.close(); srv.closeIdleConnections(); setTimeout(() => process.exit(0), 4000).unref(); sql.end({ timeout: 3 }).finally(() => process.exit(0)); }; process.on('SIGTERM', stop); process.on('SIGINT', stop);
 process.on('unhandledRejection', e => console.error('Ошибка:', e?.message || e));
