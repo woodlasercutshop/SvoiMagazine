@@ -197,7 +197,7 @@ async function auth(req, url, w, ip) {
 }
 
 // ---------- /storage/v1: фото ----------
-const BUCKETS = { rise: { media: { open: true, max: 6 << 20 }, private: { max: 6 << 20 } }, woodlasercut: { 'wlc-media': { open: true, max: 6 << 20 }, 'wlc-private': { max: 6 << 20 } }, jasmin: { photos: { open: true, max: 5 << 20 } }, zharnama: { ads: { open: true, max: 400 << 10 } } }[APP] || {};
+const BUCKETS = { rise: { media: { open: true, max: 6 << 20 }, private: { max: 6 << 20 } }, woodlasercut: { 'wlc-media': { open: true, max: 6 << 20 }, 'wlc-private': { max: 6 << 20 } }, jasmin: { photos: { open: true, max: 5 << 20 } }, zharnama: { ads: { open: true, max: 400 << 10 } }, market: { photos: { open: true, max: 3 << 20 } } }[APP] || {};
 const file = (b, n) => { if (!Object.hasOwn(BUCKETS, b) || !/^(?:[A-Za-z0-9_-]+\/){0,3}[A-Za-z0-9_-]+\.[a-z0-9]{2,5}$/.test(n)) throw new Bad(400, 'Invalid key', 'InvalidKey'); return path.join(FILES, b, n); };
 // Вид файла определяют первые байты, а не имя. Другие файлы сервер не принимает.
 const kind = b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg' : b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' ? 'image/png' : b.subarray(0, 4).toString() === 'RIFF' && b.subarray(8, 12).toString() === 'WEBP' ? 'image/webp' : '';

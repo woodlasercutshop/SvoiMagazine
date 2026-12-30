@@ -5936,7 +5936,7 @@ async function auth(req, url, w, ip) {
   }
   throw new Bad(404, "Not found");
 }
-var BUCKETS = { rise: { media: { open: true, max: 6 << 20 }, private: { max: 6 << 20 } }, woodlasercut: { "wlc-media": { open: true, max: 6 << 20 }, "wlc-private": { max: 6 << 20 } }, jasmin: { photos: { open: true, max: 5 << 20 } }, zharnama: { ads: { open: true, max: 400 << 10 } } }["market"] || {};
+var BUCKETS = { rise: { media: { open: true, max: 6 << 20 }, private: { max: 6 << 20 } }, woodlasercut: { "wlc-media": { open: true, max: 6 << 20 }, "wlc-private": { max: 6 << 20 } }, jasmin: { photos: { open: true, max: 5 << 20 } }, zharnama: { ads: { open: true, max: 400 << 10 } }, market: { photos: { open: true, max: 3 << 20 } } }["market"] || {};
 var file = (b, n) => {
   if (!Object.hasOwn(BUCKETS, b) || !/^(?:[A-Za-z0-9_-]+\/){0,3}[A-Za-z0-9_-]+\.[a-z0-9]{2,5}$/.test(n)) throw new Bad(400, "Invalid key", "InvalidKey");
   return path.join(FILES, b, n);
