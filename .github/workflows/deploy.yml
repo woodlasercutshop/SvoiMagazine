@@ -7,6 +7,7 @@ concurrency: { group: pages, cancel-in-progress: true }
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions: { contents: write, pages: write, id-token: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,6 +18,21 @@ jobs:
           BASE: /${{ github.event.repository.name }}/
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+      # Страницы для домашнего сервера: отдельная ветка home-pages. Сервер забирает её сам.
+      - run: npx vite build --outDir home-dist
+        env:
+          BASE: /${{ github.event.repository.name }}/
+          VITE_SUPABASE_URL: home
+          VITE_SUPABASE_ANON_KEY: home
+      - if: github.ref == 'refs/heads/main'
+        run: |
+          cd home-dist
+          git init -q -b home-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -qm "Страницы для домашнего сервера: ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" home-pages
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist }
   deploy:

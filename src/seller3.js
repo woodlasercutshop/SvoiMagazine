@@ -43,7 +43,7 @@ export async function hydrateSellerSettings(root) {
 }
 
 // ---------- Логистика ----------
-const SH = { packing: 'На сборке', ready: 'Готов к отгрузке', handed: 'Передан курьеру' };
+const SH = { packing: 'На сборке', ready: 'Готов к отгрузке', handed: 'Передан курьеру', delivered: 'Выдан покупателю' };
 export function printHtml(title, body) {
   const w = window.open('', '_blank', 'width=460,height=700'); if (!w) return toast('Разрешите всплывающие окна для печати');
   w.document.write(`<!doctype html><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:14px sans-serif;margin:12px}.l{border:2px solid #000;padding:10px;width:100mm;margin-bottom:12px;page-break-after:always}h2{margin:0 0 6px}img{width:90px}</style>${body}<script>onload=()=>setTimeout(print,300)<\/script>`); w.document.close();
@@ -61,7 +61,7 @@ export async function hydrateSellerLogistics(root) {
   const ss = sh ?? [], wh = one(sl)?.warehouse_address, mob = MOBILE();
   const byOrder = {}; (its ?? []).forEach((i) => (byOrder[i.order_id] ??= []).push(i));
   const what = (s) => { const a = byOrder[s.order_id] ?? []; return a.length ? a[0].name + (a.length > 1 ? ` и ещё ${a.length - 1}` : '') : '—'; };
-  const n = (st) => ss.filter((s) => s.status === st).length, week = ss.filter((s) => s.status === 'handed' && Date.now() - +new Date(s.handed_at) < 7 * 864e5).length;
+  const n = (st) => ss.filter((s) => s.status === st).length, week = ss.filter((s) => ['handed', 'delivered'].includes(s.status) && Date.now() - +new Date(s.handed_at) < 7 * 864e5).length;
   const kp = leaves($$(root, 'main section')[0]).filter((x) => x.textContent.trim());
   if (mob) { kp[1].textContent = `${n('packing') + n('ready')} заказов`; kp[2].textContent = wh ? `Склад: ${wh}` : 'Склад не указан'; kp[3].textContent = `Передано за неделю: ${week}`; }
   else { kp[1].textContent = n('packing') + n('ready'); kp[2].textContent = 'Ожидают сборки и передачи'; kp[4].textContent = '—'; kp[5].textContent = wh || 'Адрес склада не указан в настройках'; kp[7].textContent = week; kp[8].remove(); }
@@ -73,17 +73,18 @@ export async function hydrateSellerLogistics(root) {
     else if (/^Получатель:/.test(t)) x.textContent = `Получатель: ${s.recipient || '—'}`; else if (/^SM-\d+$/.test(t)) x.textContent = `SM-${s.order_id}`;
     else if (/кг/.test(t)) x.closest('div')?.parentElement?.remove(); else if (/^\*KZ/.test(t)) x.textContent = `*${s.waybill}*`; } };
   const act = async (id, patch) => { const { error } = await supabase.from('shipments').update(patch).eq('id', id); error ? toast('Не удалось обновить отгрузку') : (toast('Статус обновлён'), reload()); };
+  const sent = (s) => ['handed', 'delivered'].includes(s.status);
   const mk = (s) => {
-    const a = (T[SH[s.status]] ?? arts[0]).cloneNode(true), l = L(a), id = l.findIndex((x) => /^SM-\d+$/.test(x.textContent.trim())), im = a.querySelector('img');
+    const a = (T[SH[s.status]] ?? T[s.status === 'delivered' ? SH.handed : ''] ?? arts[0]).cloneNode(true), l = L(a), id = l.findIndex((x) => /^SM-\d+$/.test(x.textContent.trim())), im = a.querySelector('img');
     if (im) { im.src = img(byOrder[s.order_id]?.[0]?.products?.image); im.alt = what(s); }
     const stat = l.find((x) => /^(Готов к отгрузке|На сборке|Передан курьеру)$/.test(x.textContent.trim())); stat.textContent = SH[s.status];
     const idLeaf = l[id >= 0 ? id : 0]; idLeaf.textContent = `SM-${s.order_id}`;
     const nameLeaf = mob ? l.filter((x) => x !== idLeaf && x !== stat && x.tagName !== 'BUTTON')[0] : l[id + 1], destLeaf = mob ? l.filter((x) => x !== idLeaf && x !== stat && x.tagName !== 'BUTTON')[1] : l[id + 2];
     if (nameLeaf) nameLeaf.textContent = what(s);
-    if (destLeaf) destLeaf.textContent = mob ? `${s.dest || 'Адрес не указан'}${s.status === 'handed' ? ` • Акт № ${s.act_no ?? '—'}` : ''}` : `${s.dest || 'Адрес не указан'} • Получатель: ${s.recipient || '—'}`;
-    const foot = l.find((x) => /^Трек:|^Отгрузить до|^Акт №/.test(x.textContent.trim())); if (foot) foot.textContent = s.status === 'handed' ? `Акт № ${s.act_no ?? '—'} • Передан ${s.handed_at ? dmyhm(s.handed_at) : ''}` : `Трек: ${s.waybill}`;
+    if (destLeaf) destLeaf.textContent = mob ? `${s.dest || 'Адрес не указан'}${sent(s) ? ` • Акт № ${s.act_no ?? '—'}` : ''}` : `${s.dest || 'Адрес не указан'} • Получатель: ${s.recipient || '—'}`;
+    const foot = l.find((x) => /^Трек:|^Отгрузить до|^Акт №/.test(x.textContent.trim())); if (foot) foot.textContent = sent(s) ? `Акт № ${s.act_no ?? '—'} • Передан ${s.handed_at ? dmyhm(s.handed_at) : ''}` : `Трек: ${s.waybill}`;
     l.filter((x) => /^В пути в постамат$/.test(x.textContent.trim())).forEach((x) => x.remove());
-    const ck = a.querySelector('input[type=checkbox]'); if (ck) { ck.checked = s.status !== 'handed'; ck.disabled = s.status === 'handed'; }
+    const ck = a.querySelector('input[type=checkbox]'); if (ck) { ck.checked = !sent(s); ck.disabled = sent(s); }
     const b = $$(a, 'button');
     if (s.status === 'packing' && b[0]) b[0].onclick = (e) => { e.preventDefault(); act(s.id, { status: 'ready' }); };
     if (s.status === 'ready' && b.length >= 2) {
@@ -91,13 +92,14 @@ export async function hydrateSellerLogistics(root) {
       b[1].onclick = async (e) => { e.preventDefault(); printHtml('Этикетка', await label(s, what(s))); };
       const go = b[1].cloneNode(true); go.textContent = 'Передать курьеру'; go.onclick = (e) => { e.preventDefault(); act(s.id, { status: 'handed', act_no: `ACT-${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-${s.order_id}` }); }; b[1].after(go);
     }
+    if (s.status === 'handed') { const d = document.createElement('button'); d.type = 'button'; d.className = 'px-gutter-lg py-gutter-sm rounded border border-outline-variant font-label text-label-md self-start'; d.textContent = 'Выдан покупателю'; d.onclick = (e) => { e.preventDefault(); act(s.id, { status: 'delivered' }); }; a.appendChild(d); }
     a.dataset.status = s.status; a.dataset.sid = s.id; a.onclick = (e) => { if (!e.target.closest('button,input')) showLabel(s); };
     return a;
   };
   list.replaceChildren(...(ss.length ? ss.map(mk) : [empty('Отгрузок пока нет')]));
   if (ss[0]) showLabel(ss[0]);
-  tags(root, { 'Все отгрузки': ss.length, 'Все': ss.length, 'Готовы': n('ready'), 'На сборке': n('packing'), 'Сборка': n('packing'), 'Переданы': n('handed') });
-  const F = { 'Все отгрузки': () => true, 'Все': () => true, 'Готовы': (a) => a.dataset.status === 'ready', 'На сборке': (a) => a.dataset.status === 'packing', 'Сборка': (a) => a.dataset.status === 'packing', 'Переданы': (a) => a.dataset.status === 'handed' };
+  tags(root, { 'Все отгрузки': ss.length, 'Все': ss.length, 'Готовы': n('ready'), 'На сборке': n('packing'), 'Сборка': n('packing'), 'Переданы': n('handed') + n('delivered') });
+  const F = { 'Все отгрузки': () => true, 'Все': () => true, 'Готовы': (a) => a.dataset.status === 'ready', 'На сборке': (a) => a.dataset.status === 'packing', 'Сборка': (a) => a.dataset.status === 'packing', 'Переданы': (a) => ['handed', 'delivered'].includes(a.dataset.status) };
   filters(root, list, '#log-filters button, #m-log-filters button', F);
   const sel = () => ss.filter((s) => $$(list, ':scope > article').find((a) => a.dataset.sid === s.id)?.querySelector('input[type=checkbox]')?.checked);
   const top = $$(root, 'button');

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL;
+// «home»: база стоит на том же домашнем сервере, что и эта страница.
+const url = import.meta.env.VITE_SUPABASE_URL === 'home' ? new URL(import.meta.env.BASE_URL, location.href).href.replace(/\/$/, '') : import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 // Без ключей приложение работает в «демо-режиме» (макеты без БД)

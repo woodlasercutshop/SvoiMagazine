@@ -19,7 +19,8 @@ export async function hydrateProduct(root) {
   const im = top.querySelector('img'); if (im) { im.src = img(prod.image); im.alt = prod.name; }
   $$(top, 'button img').forEach((x) => x.closest('div')?.remove());
   leaves(root).find((n) => /^Объём памяти/.test(n.textContent.trim()))?.parentElement.remove();
-  for (const n of leaves(top)) {
+  const foot = $$(root, 'footer, div').filter((e) => !top.contains(e) && !e.contains(top));
+  for (const n of new Set([...leaves(top), ...foot.flatMap((e) => leaves(e))])) {
     const t = n.textContent.trim();
     if (/^Код товара/.test(t)) prod.sku ? (n.textContent = `Код товара: ${prod.sku}`) : n.remove();
     else if (/^\d(\.\d)?$/.test(t)) n.textContent = Number(prod.rating || 0).toFixed(1);
@@ -74,6 +75,9 @@ export async function hydrateChat(root) {
     const l = L(side).filter((n) => n.tagName !== 'A'); const im = side.querySelector('img'); if (im) im.src = img(it.products?.image);
     for (const n of l) { const t = n.textContent.trim(); if (/^Apple|^Смартфон|iPhone/.test(t)) n.textContent = it.name; else if (/₸/.test(t)) n.textContent = `${fmt(it.price * it.qty)} ₸`; else if (/^В постамате|^Новый|^Оплачен/.test(t)) n.textContent = { new: 'Новый', paid: 'Оплачен', shipped: 'В пути', delivered: 'Доставлен' }[o.status] ?? o.status; }
   } }
+  const pin = leaves(root).find((n) => /^iPhone 15 Pro/.test(n.textContent.trim()));
+  if (pin) { const box = pin.closest('div').parentElement.parentElement; if (!it) box.remove(); else { const im = box.querySelector('img'); im.src = img(it.products?.image); im.alt = it.name; pin.textContent = it.name; pin.nextElementSibling.textContent = `Заказ № SM-${o.id}`; box.querySelector('a').href = `#/order-detail?id=${o.id}`; } }
+  leaves(root).filter((n) => /^SM-\d+$/.test(n.textContent.trim())).forEach((n) => (o ? (n.textContent = `SM-${o.id}`) : n.remove()));
   const bubbles = $$(root, 'div').filter((d) => d.querySelector(':scope > p') && d.querySelector(':scope > span'));
   const date = $$(root, 'div').find((d) => /^Сегодня/.test(d.textContent.trim()) && !d.querySelector('p'));
   const list = date?.parentElement; if (!list || !bubbles.length) return;

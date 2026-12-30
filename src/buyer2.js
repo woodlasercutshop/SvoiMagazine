@@ -166,7 +166,7 @@ export async function hydrateStorefront(root) {
   const user = await getUser();
   const setNext = (n, t) => { if (n?.nextElementSibling) n.nextElementSibling.textContent = t; };
   const [{ data: sd }, { data: of }, { data: rv }, { data: pr }, { data: fl }] = await Promise.all([
-    supabase.from('sellers').select('id,name,description,created_at,delivery_tariffs,pickup_points').eq('id', id).limit(1),
+    supabase.from('sellers').select('id,name,legal_name,description,created_at,delivery_tariffs,pickup_points').eq('id', id).limit(1),
     supabase.from('offers').select('price,old_price,stock,products(id,name,image,rating,reviews_count,categories(name))').eq('seller_id', id),
     supabase.from('reviews').select('rating,pros,cons,body,author_name,created_at,products!inner(name,offers!inner(seller_id))').eq('products.offers.seller_id', id).eq('status', 'published').order('created_at', { ascending: false }),
     supabase.rpc('store_promos', { p_seller: id }), user ? supabase.from('store_follows').select('seller_id').eq('seller_id', id) : Promise.resolve({ data: [] })]);
@@ -208,7 +208,7 @@ export async function hydrateStorefront(root) {
     if (tpl) { const nodes = revs.slice(0, 6).map((r) => { const c = tpl.cloneNode(true), l = L(c).filter((x) => x.tagName !== 'P');
       l[0].textContent = r.author_name || 'Покупатель'; l.filter((x) => /Покупка подтверждена/.test(x.textContent)).forEach((x) => x.remove());
       const dt = l.find((x) => /\d{4}|^\d+ [а-я]{3}/.test(x.textContent)); if (dt) dt.textContent = dateRu(r.created_at);
-      const pn = l.find((x) => x !== l[0] && x !== dt && x.textContent.trim().length > 8 && x.isConnected && !/Покупка/.test(x.textContent)); if (pn) pn.textContent = r.products?.name ?? '';
+      const pn = l.find((x) => x !== l[0] && x !== dt && x.textContent.trim().length > 8 && x.isConnected && !/Покупка/.test(x.textContent)); if (pn) pn.textContent = r.products?.name ?? ''; l.filter((x) => /^Apple iPhone/.test(x.textContent)).forEach((x) => (x.textContent = r.products?.name ?? ''));
       $$(c, 'span').filter((s) => s.textContent.trim() === 'star').forEach((s, i) => (s.style.fontVariationSettings = `'FILL' ${i < r.rating ? 1 : 0}`));
       const q = c.querySelector('p'); if (q) q.textContent = [r.pros && `Достоинства: ${r.pros}`, r.cons && `Недостатки: ${r.cons}`, r.body].filter(Boolean).join(' ') || '—'; return c; });
       items.forEach((x) => x.remove()); const holder = outer ? list : rsec; nodes.length ? holder.append(...nodes) : holder.append(empty('Отзывов о товарах магазина пока нет')); }
@@ -228,4 +228,7 @@ export async function hydrateStorefront(root) {
     fb.onclick = async (e) => { e.preventDefault(); if (!user) { toast('Войдите, чтобы подписаться'); location.hash = '#/login'; return; }
       const { error: er } = following ? await supabase.from('store_follows').delete().match({ user_id: user.id, seller_id: id }) : await supabase.from('store_follows').insert({ user_id: user.id, seller_id: id }); if (!er) { following = !following; paint(); } }; }
   $$(root, 'button').filter((b) => /^Написать/.test(b.textContent.trim())).forEach((b) => (b.onclick = () => (location.hash = '#/chat')));
+  // юридическая информация: из настроек магазина, без образца
+  const law = leaves(root).find((n) => /^Юридическая информация$/.test(n.textContent.trim()))?.parentElement;
+  if (law) { const ps = $$(law, 'p'); if (!S.legal_name) law.remove(); else { ps[0].textContent = S.legal_name; ps.slice(1).forEach((x) => x.remove()); } }
 }

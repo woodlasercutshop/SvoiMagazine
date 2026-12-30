@@ -12,6 +12,7 @@ const ROLE_RU = { admin: 'Администратор', manager: 'Менедже�
 export const can = (c, perm) => !perm || c.owner || c.role === 'admin' || (PERMS[c.role] ?? []).includes(perm);
 export async function ctx(root, perm) {
   const c = await ctx0(root);
+  if (c) leaves(root).filter((n) => /ТехноДом/.test(n.textContent)).forEach((n) => (n.textContent = c.seller.name));
   if (c && !can(c, perm)) { gate(root, `У вашей роли («${ROLE_RU[c.role] ?? c.role}») нет доступа к этому разделу`, '<a href="#seller-cabinet" class="underline">В кабинет</a>'); return null; }
   return c;
 }
@@ -100,18 +101,19 @@ export async function hydrateCabinet(root) {
     const tpl = byStatus([...box.children], (r) => leaves(r).filter((n) => n.tagName === 'SPAN')[1]?.textContent.trim()), first = box.children[0];
     box.replaceChildren(...(list.length ? list.map((a) => {
       const r = (tpl[ACT[a.status]] ?? first).cloneNode(true), sp = leaves(r).filter((n) => n.tagName === 'SPAN');
-      sp[0].textContent = a.phone; sp[1].textContent = ACT[a.status];
+      sp[0].textContent = a.name ? `${a.phone} • ${a.name}` : a.phone; sp[1].textContent = ACT[a.status]; r.style.cursor = 'pointer'; r.onclick = () => { if (phoneEl) { phoneEl.value = a.phone; phoneEl.focus(); } };
       const p = r.querySelector('p'); if (p) p.textContent = `Заявка от ${new Date(a.created_at).toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}`;
       return r;
     }) : [empty('Заявок пока нет')]));
   };
-  renderQueue(acts ?? []);
   let all = acts ?? [];
   const codeEl = root.querySelector('#generated-2fa-code, #m-generated-2fa-code');
   const phoneEl = root.querySelector('#seller-buyer-phone') ?? $$(root, 'section').find((s) => /Генерация 2FA/.test(s.textContent))?.querySelector('input');
+  renderQueue(all);
   const left = leaves(root).find((n) => /Действителен/.test(n.textContent));
   if (codeEl) codeEl.textContent = '— — —'; if (left) left.textContent = 'Введите номер и нажмите «Сгенерировать»';
   if (phoneEl) { phoneEl.value = ''; phoneEl.placeholder = '+7 (___) ___-__-__'; }
+  let issued = null;
   const gen = root.querySelector('#gen-2fa-btn, #m-gen-2fa-btn');
   if (gen) gen.onclick = async (e) => {
     e.preventDefault();
@@ -120,11 +122,11 @@ export async function hydrateCabinet(root) {
     const buf = new Uint32Array(1); crypto.getRandomValues(buf);
     const code = String(100000 + (buf[0] % 900000));
     const { data, error } = await supabase.from('activation_requests').insert({ seller_id: c.seller.id, phone: '+7' + digits.slice(-10), code, status: 'code_issued', expires_at: new Date(Date.now() + 5 * 60000).toISOString() }).select().single();
-    if (error) return toast('Не удалось создать код');
-    codeEl.textContent = `${code.slice(0, 3)} ${code.slice(3)}`; if (left) left.textContent = 'Действителен 5 минут';
-    all = [data, ...all]; renderQueue(all);
+    if (error) return toast(/главный|владелец/.test(error.message) ? error.message : 'Не удалось создать код');
+    issued = { phone: digits.slice(-10), code }; codeEl.textContent = `${code.slice(0, 3)} ${code.slice(3)}`; if (left) left.textContent = 'Действителен 5 минут';
+    all = [data, ...all.filter((a) => a.phone !== data.phone || a.status === 'activated')]; renderQueue(all);
   };
-  $$(root, 'button').filter((b) => /^Отправить/.test(b.textContent.trim())).forEach((b) => { b.onclick = (e) => { e.preventDefault(); toast('Отправка SMS подключается вместе с SMS-провайдером'); }; });
+  $$(root, 'button').filter((b) => /^Отправить/.test(b.textContent.trim())).forEach((b) => { b.onclick = (e) => { e.preventDefault(); if (!issued) return toast('Сначала создайте код'); window.open(`https://wa.me/7${issued.phone}?text=${encodeURIComponent(`Ваш код входа в «Свой магазин»: ${issued.code}. Код действует 5 минут.`)}`, '_blank', 'noopener'); }; });
 }
 
 // ---------- Добавление товара ----------

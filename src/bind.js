@@ -27,6 +27,7 @@ async function paintBadges(root) {
   }
   const put = (href, n) => root.querySelectorAll(`a[href="${href}"] [data-component-id="badge-numeric"] span`).forEach((s) => (s.textContent = n));
   put('#cart', cart); put('#favorites', fav);
+  root.querySelectorAll('a[href="#cart"]').forEach((a) => leaves(a).filter((n) => /^\d+$/.test(n.textContent.trim())).forEach((n) => (n.textContent = cart)));
   root.querySelectorAll('aside a[href="#orders"],aside a[href="#favorites"]').forEach((a) => leaves(a).filter((n) => /^\d+$/.test(n.textContent.trim())).forEach((n) => (n.textContent = a.getAttribute('href') === '#orders' ? orders : fav)));
   root.querySelectorAll('.material-symbols-outlined').forEach((ic) => {
     if (ic.textContent.trim() !== 'account_circle') return;
@@ -108,25 +109,43 @@ document.addEventListener('click', async (e) => {
 });
 
 // ---- вход по телефону + 6-значный код ----
+// Заявка уходит в кабинет продавца. Владелец создаёт код и отправляет его покупателю в WhatsApp.
+const WA = '77081241853';
 function bindAuth(root) {
-  const phoneForm = root.querySelector('#auth-phone-step');
-  const otpForm = root.querySelector('#auth-otp-step');
+  const q = (id) => root.querySelector(`#${id},#m-${id}`), phoneForm = q('auth-phone-step'), otpForm = q('auth-otp-step');
   if (!phoneForm || !otpForm) return;
-  let phone = '';
-  phoneForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const raw = phoneForm.querySelector('input[type="tel"]').value.replace(/\D/g, '');
-    phone = '+7' + raw.slice(-10);
-    const name = phoneForm.querySelector('input[type="text"]')?.value.trim();
-    const { error } = await supabase.auth.signInWithOtp({ phone, options: { data: name ? { full_name: name } : {} } });
-    if (error) return toast('Не удалось отправить код');
-    phoneForm.classList.add('hidden'); otpForm.classList.remove('hidden');
-  });
+  const tel = phoneForm.querySelector('input[type="tel"]'), name = phoneForm.querySelector('input[type="text"]'), otp = otpForm.querySelector('input');
+  const send = q('send-code-btn'), msg = q('copy-msg-btn')?.parentElement.nextElementSibling, digits = () => tel.value.replace(/\D/g, '').slice(-10);
+  const nice = (d) => `+7 (${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6, 8)}-${d.slice(8)}`;
+  let phone = '', reg = false;
+  tel.value = '';
+  const text = () => `Прошу активировать мой профиль в приложении «Свой магазин»! Мой номер ${digits().length === 10 ? nice(digits()) : '+7 (___) ___-__-__'}.`;
+  const draw = () => { if (msg) msg.textContent = text(); };
+  tel.addEventListener('input', draw); draw();
+  // вкладки «Вход» и «Регистрация»
+  const tabs = [...root.querySelectorAll('[data-auth-tab],[data-m-auth-tab]')], on = tabs[0]?.className, off = tabs[1]?.className;
+  const pick = (r) => { reg = r; tabs.forEach((b) => (b.className = ((b.dataset.authTab ?? b.dataset.mAuthTab) === 'register') === r ? on : off)); [q('register-name-field'), q('register-consent')].forEach((e) => e?.classList.toggle('hidden', !r)); };
+  tabs.forEach((b) => (b.onclick = () => pick((b.dataset.authTab ?? b.dataset.mAuthTab) === 'register')));
+  const copy = q('copy-msg-btn'); if (copy) copy.onclick = async () => { try { await navigator.clipboard.writeText(text()); toast('Текст скопирован'); } catch { toast('Не удалось скопировать'); } };
+  // номер WhatsApp открывает чат с готовым текстом
+  leaves(root).filter((n) => /\+7 708 124 18 53/.test(n.textContent) && n !== msg).forEach((n) => { n.style.cursor = 'pointer'; n.classList.add('underline'); n.onclick = () => window.open(`https://wa.me/${WA}?text=${encodeURIComponent(text())}`, '_blank', 'noopener'); });
+  const wait = leaves(otpForm).find((n) => /^Запросить/.test(n.textContent.trim())); if (wait) wait.textContent = 'Код действует 5 минут';
+  const ask = async (e) => {
+    e?.preventDefault(); if (digits().length !== 10) return toast('Введите номер телефона');
+    if (reg && (name?.value.trim().length ?? 0) < 2) return toast('Введите имя');
+    if (reg && !q('register-consent')?.querySelector('input').checked) return toast('Нужно согласие с условиями сервиса');
+    phone = '+7' + digits(); send.disabled = true;
+    const { error } = await supabase.auth.signInWithOtp({ phone, options: { data: reg ? { full_name: name.value.trim() } : {} } }); send.disabled = false;
+    if (error) return toast(error.status === 429 ? 'Слишком много попыток. Подождите' : error.status === 503 ? 'Вход откроется после настройки магазина' : 'Не удалось отправить заявку');
+    const shown = leaves(otpForm).find((n) => /^\+7/.test(n.textContent.trim())); if (shown) shown.textContent = nice(digits());
+    phoneForm.classList.add('hidden'); otpForm.classList.remove('hidden'); otp.value = ''; otp.focus(); toast('Заявка отправлена. Код пришлют в WhatsApp');
+  };
+  phoneForm.addEventListener('submit', ask); if (send) send.onclick = ask;
+  const back = q('change-phone-btn'); if (back) back.onclick = () => { otpForm.classList.add('hidden'); phoneForm.classList.remove('hidden'); };
   otpForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const token = otpForm.querySelector('input').value.trim();
-    const { error } = await supabase.auth.verifyOtp({ phone, token, type: 'sms' });
-    if (error) return toast('Неверный код');
+    const { error } = await supabase.auth.verifyOtp({ phone, token: otp.value.replace(/\D/g, ''), type: 'sms' });
+    if (error) return toast(error.status === 429 ? 'Слишком много попыток. Подождите 10 минут' : 'Неверный код');
     toast('Вы вошли'); location.hash = '#/home';
   });
 }
