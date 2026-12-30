@@ -2,6 +2,7 @@ import './protect.js';
 import './style.css';
 import screens from './screens.json';
 import { bindScreen } from './bind.js';
+import { CATS } from './catalog.js';
 
 const BASE = import.meta.env.BASE_URL;
 const loaders = import.meta.glob('./screens/*.html', { query: '?raw', import: 'default' });
@@ -52,6 +53,7 @@ document.addEventListener('click', (e) => {
   if (!a) return;
   const key = a.getAttribute('href').slice(1).replace(/^\//, '');
   if (key === 'back') { e.preventDefault(); history.back(); return; }
+  if (CATS[key]) { e.preventDefault(); location.hash = `#/catalog?cat=${CATS[key]}`; return; }
   if (screens[key.split('?')[0]] || key === 'screens') { e.preventDefault(); location.hash = `#/${key}`; return; }
   e.preventDefault();
   location.hash = `#/${ALIAS[key] || 'home'}`;

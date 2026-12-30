@@ -1,3 +1,4 @@
+import { hydrateCatalog } from './catalog.js';
 import { hydrateProducts, hydrateFavorites, hydrateOrders } from './data.js';
 import { hydrateCart, cartAction } from './cart.js';
 import { hydrateCabinet, hydrateAddProduct, hydrateSellerCatalog, sellerClick, sellerChange } from './seller.js';
@@ -70,7 +71,8 @@ export function bindScreen(slug, root) {
   if (slug === 'add-product') hydrateAddProduct(root);
   if (slug === 'seller-catalog') hydrateSellerCatalog(root);
   if (slug === 'login') bindAuth(root);
-  if (slug === 'home' || slug === 'catalog') hydrateProducts(root);
+  if (slug === 'home') hydrateProducts(root);
+  if (slug === 'catalog') hydrateCatalog(root);
   if (slug === 'favorites') hydrateFavorites(root);
   if (slug === 'orders') hydrateOrders(root);
 }
@@ -130,6 +132,11 @@ function bindAuth(root) {
   // номер WhatsApp открывает чат с готовым текстом
   leaves(root).filter((n) => /\+7 708 124 18 53/.test(n.textContent) && n !== msg).forEach((n) => { n.style.cursor = 'pointer'; n.classList.add('underline'); n.onclick = () => window.open(`https://wa.me/${WA}?text=${encodeURIComponent(text())}`, '_blank', 'noopener'); });
   const wait = leaves(otpForm).find((n) => /^Запросить/.test(n.textContent.trim())); if (wait) wait.textContent = 'Код действует 5 минут';
+  // откуда берётся код: покупателю пишет владелец, владельцу код показывает его сервер
+  const hint = document.createElement('div'); hint.id = 'code-hint'; hint.className = 'text-sm space-y-2 rounded-2xl p-3 text-left'; hint.style.cssText = 'background:rgba(20,184,166,.10);margin:12px 0';
+  hint.innerHTML = '<p><b>Вы покупатель.</b> Владелец магазина пришлёт код в WhatsApp.</p><p><b>Вы владелец магазина.</b> Код показывает ваш сервер. Откройте ConnectBot. Введите команду <b style="white-space:nowrap">sudo market code</b>. Затем введите свой номер. Код действует 15 минут.</p>';
+  otp.closest('div')?.after(hint);
+  leaves(otpForm).forEach((n) => { const t = n.textContent.trim(); if (/^Код 2FA отправлен/.test(t)) n.textContent = 'Ваш номер'; else if (/^6-значный код/.test(t)) n.textContent = 'Код из 6 цифр'; else if (/^Сгенерирован/.test(t)) n.remove(); });
   const ask = async (e) => {
     e?.preventDefault(); if (digits().length !== 10) return toast('Введите номер телефона');
     if (reg && (name?.value.trim().length ?? 0) < 2) return toast('Введите имя');
@@ -138,7 +145,7 @@ function bindAuth(root) {
     const { error } = await supabase.auth.signInWithOtp({ phone, options: { data: reg ? { full_name: name.value.trim() } : {} } }); send.disabled = false;
     if (error) return toast(error.status === 429 ? 'Слишком много попыток. Подождите' : error.status === 503 ? 'Вход откроется после настройки магазина' : 'Не удалось отправить заявку');
     const shown = leaves(otpForm).find((n) => /^\+7/.test(n.textContent.trim())); if (shown) shown.textContent = nice(digits());
-    phoneForm.classList.add('hidden'); otpForm.classList.remove('hidden'); otp.value = ''; otp.focus(); toast('Заявка отправлена. Код пришлют в WhatsApp');
+    phoneForm.classList.add('hidden'); otpForm.classList.remove('hidden'); otp.value = ''; otp.focus(); toast('Заявка отправлена');
   };
   phoneForm.addEventListener('submit', ask); if (send) send.onclick = ask;
   const back = q('change-phone-btn'); if (back) back.onclick = () => { otpForm.classList.add('hidden'); phoneForm.classList.remove('hidden'); };

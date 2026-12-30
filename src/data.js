@@ -33,7 +33,12 @@ const PRODUCT = 'id,name,image,rating,reviews_count,offers(price,old_price)';
 export async function hydrateProducts(root) {
   const { data, error } = await supabase.from('products').select(PRODUCT).order('created_at');
   if (error) return;
-  if (!data?.length) return productGrids(root).forEach((g) => g.replaceChildren(empty('Товаров пока нет')));
+  if (!data?.length) {
+    // Пока товаров нет, баннер ничего не обещает.
+    const sec = root.querySelector('h1')?.closest('section'), h = sec?.querySelector('h1');
+    if (h && /Рассрочка/.test(h.textContent)) { h.textContent = 'Магазин открыт'; [...sec.querySelectorAll('p')].forEach((n, i) => (i ? n.remove() : (n.textContent = 'Первые товары скоро появятся.'))); leaves(sec).forEach((n) => { if (/^(Большая распродажа|0-0-24)$/.test(n.textContent.trim())) n.remove(); }); }
+    return productGrids(root).forEach((g) => g.replaceChildren(empty('Товаров пока нет')));
+  }
   for (const grid of productGrids(root)) {
     const tpl = grid.children[0];
     grid.replaceChildren(...data.map((p) => fillCard(tpl.cloneNode(true), p)));
