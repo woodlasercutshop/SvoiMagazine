@@ -60,6 +60,8 @@ export async function hydrateOrders(root) {
   ]);
   const h1 = root.querySelector('h1'); const who = prof?.full_name || prof?.phone; if (h1 && who) h1.textContent = who;
   if (error) return;
+  // вход в кабинет продавца из профиля
+  if (h1 && !root.querySelector('#to-seller')) { const a = document.createElement('a'); a.id = 'to-seller'; a.href = '#seller-cabinet'; a.className = 'inline-flex items-center gap-gutter-sm font-label text-label-lg text-secondary'; a.innerHTML = '<span class="material-symbols-outlined">storefront</span><span>Кабинет продавца</span>'; h1.after(a); }
   const tpl = root.querySelector('article'); if (!tpl) return;
   const box = tpl.parentElement;
   if (!data.length) return box.replaceChildren(empty('Заказов пока нет'));

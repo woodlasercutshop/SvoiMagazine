@@ -1,8 +1,9 @@
+import { fileUrl } from './supabase.js';
 const BASE = import.meta.env.BASE_URL;
 export const fmt = (n) => Math.round(n).toLocaleString('ru-RU').replace(/\u00a0/g, ' ');
 export const PRICE = /^[\d\s\u00a0]+₸$/;
 export const PH = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#eceef1"/><text x="100" y="112" font-size="14" text-anchor="middle" fill="#8b93a1" font-family="sans-serif">нет фото</text></svg>');
-export const img = (p) => (!p ? PH : /^https?:/.test(p) ? p : BASE + p);
+export const img = (p) => (!p ? PH : /^(https?|blob):/.test(p) ? p : p.startsWith('storage/') ? fileUrl(p) : BASE + p);
 export const leaves = (el) => [...el.querySelectorAll('*')].filter((n) => !n.children.length);
 export const $$ = (el, s) => [...el.querySelectorAll(s)];
 

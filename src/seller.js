@@ -1,5 +1,5 @@
-import { supabase, getUser } from './supabase.js';
-import { fmt, PRICE, PH, img, leaves, $$, empty, gate, toast, BUTTON_CLASS } from './ui.js';
+import { supabase, getUser, sendPhoto } from './supabase.js';
+import { fmt, PRICE, PH, img, leaves, $$, empty, gate, toast, L, BUTTON_CLASS } from './ui.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const num = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
@@ -40,6 +40,24 @@ const byStatus = (rows, get) => { const m = {}; rows.forEach((r) => { m[get(r)] 
 const ORDER = { new: 'Новый', paid: 'Готов к выдаче', shipped: 'Готов к выдаче', delivered: 'Выдан', cancelled: 'Отменён', returned: 'Отменён' };
 const ACT = { new: 'Новый', code_issued: 'Код 2FA выдан', activated: 'Активирован' };
 
+// Разделы кабинета. Сотрудник видит только разделы своей роли.
+const PARTS = [['add-product', 'Добавить товар', 'add_box', 'catalog'], ['seller-catalog', 'Товары и остатки', 'inventory_2', 'catalog'], ['seller-logistics', 'Заказы и доставка', 'local_shipping', 'shipments'], ['seller-returns', 'Возвраты', 'assignment_return', 'returns'], ['seller-reviews', 'Отзывы', 'reviews', 'reviews'], ['seller-promos', 'Акции', 'sell', 'promos'],
+  ['seller-delivery', 'Тарифы доставки', 'pin_drop', 'delivery'], ['seller-analytics', 'Аналитика', 'monitoring', 'analytics'], ['seller-finance', 'Финансы', 'payments', 'finance'], ['seller-staff', 'Сотрудники', 'group', null], ['seller-settings', 'Настройки', 'settings', 'settings'], ['seller-api', 'API', 'api', 'api']];
+function partsNav(root, c) {
+  const main = root.querySelector('main') ?? root, nav = document.createElement('nav');
+  nav.id = 'seller-parts'; nav.setAttribute('aria-label', 'Разделы кабинета'); nav.className = 'grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-gutter-sm px-gutter-md md:px-0 py-gutter-sm';
+  nav.innerHTML = PARTS.filter(([, , , p]) => can(c, p)).map(([h, t, i]) => `<a href="#${h}" class="flex items-center gap-gutter-sm bg-surface-container-lowest border border-outline-variant rounded-md p-gutter-md font-label text-label-md text-on-surface"><span class="material-symbols-outlined text-secondary">${i}</span><span>${t}</span></a>`).join('');
+  main.prepend(nav);
+}
+// Телефон: в макете нет списка заявок на вход. Список стоит под генератором кода.
+function phoneQueue(root) {
+  if ($$(root, 'h3').some((n) => /Заявки на активацию/.test(n.textContent))) return;
+  const gen = $$(root, 'section').find((s) => /Генерация 2FA/.test(s.textContent)); if (!gen) return;
+  const s = document.createElement('section'); s.className = gen.className;
+  s.innerHTML = '<div class="flex items-center justify-between"><h3 class="font-headline text-headline-sm text-on-surface">Заявки на активацию</h3><span class="font-label text-label-md text-secondary">0 в очереди</span></div><div class="flex flex-col gap-gutter-sm"><div class="border-b border-outline-variant pb-gutter-sm"><div class="flex items-center justify-between gap-gutter-sm"><span class="font-label text-label-lg text-on-surface">+7</span><span class="font-label text-label-md text-secondary">Новый</span></div><p class="font-body text-body-sm text-on-surface-variant"></p></div></div>';
+  gen.after(s);
+}
+
 // ---------- Кабинет ----------
 export async function hydrateCabinet(root) {
   const c = await ctx(root); if (!c) return;
@@ -52,6 +70,7 @@ export async function hydrateCabinet(root) {
   const { data: buyers } = uids.length ? await supabase.from('profiles').select('id,full_name,phone').in('id', uids) : { data: [] };
   const who = Object.fromEntries((buyers ?? []).map((b) => [b.id, b]));
 
+  phoneQueue(root);
   const day = new Date(); day.setHours(0, 0, 0, 0);
   const sum = (f) => rows.filter(f).reduce((s, i) => s + i.price * i.qty, 0);
   const active = rows.filter((i) => ['new', 'paid', 'shipped'].includes(i.orders?.status));
@@ -93,8 +112,10 @@ export async function hydrateCabinet(root) {
     const t = leaves(sec).find((n) => /всего/.test(n.textContent)); if (t) t.textContent = `${rows.length} всего`;
   }
 
+  partsNav(root, c);
   // 2FA: очередь заявок и генератор кода
-  const renderQueue = (list) => {
+  const renderQueue = (all) => {
+    const list = [...all.filter((a) => a.status !== 'activated'), ...all.filter((a) => a.status === 'activated').slice(0, 5)];
     const h = $$(root, 'h3').find((n) => /Заявки на активацию/.test(n.textContent)); if (!h) return;
     const col = h.parentElement.parentElement, box = col.children[1], cnt = leaves(h.parentElement).find((n) => /в очереди/.test(n.textContent));
     if (cnt) cnt.textContent = `${list.filter((a) => a.status !== 'activated').length} в очереди`;
@@ -111,10 +132,10 @@ export async function hydrateCabinet(root) {
   const phoneEl = root.querySelector('#seller-buyer-phone') ?? $$(root, 'section').find((s) => /Генерация 2FA/.test(s.textContent))?.querySelector('input');
   renderQueue(all);
   const left = leaves(root).find((n) => /Действителен/.test(n.textContent));
-  if (codeEl) codeEl.textContent = '— — —'; if (left) left.textContent = 'Введите номер и нажмите «Сгенерировать»';
+  if (codeEl) codeEl.textContent = '— — —'; if (left) left.textContent = 'Введите номер и нажмите «Создать код»';
   if (phoneEl) { phoneEl.value = ''; phoneEl.placeholder = '+7 (___) ___-__-__'; }
   let issued = null;
-  const gen = root.querySelector('#gen-2fa-btn, #m-gen-2fa-btn');
+  const gen = root.querySelector('#gen-2fa-btn, #m-gen-2fa-btn'); if (gen) gen.textContent = 'Создать код';
   if (gen) gen.onclick = async (e) => {
     e.preventDefault();
     const digits = (phoneEl?.value ?? '').replace(/\D/g, '');
@@ -132,37 +153,53 @@ export async function hydrateCabinet(root) {
 // ---------- Добавление товара ----------
 export async function hydrateAddProduct(root) {
   const c = await ctx(root, 'catalog'); if (!c) return;
-  const $ = (id) => root.querySelector('#' + id);
+  const $ = (id) => root.querySelector(`#${id},#m-${id}`), val = (id) => $(id)?.value.trim() || null;
   const { data: cats } = await supabase.from('categories').select('id,name').order('sort');
   $('prod-cat').innerHTML = (cats ?? []).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
-  [['prod-title', 'Название товара'], ['prod-brand', 'Бренд'], ['prod-sku', 'Артикул'], ['prod-price', '0'], ['prod-old-price', '0'], ['prod-stock', '0']].forEach(([id, ph]) => { $(id).value = ''; $(id).placeholder = ph; });
+  [['prod-title', 'Название товара'], ['prod-brand', 'Бренд'], ['prod-sku', 'Артикул'], ['prod-price', '0'], ['prod-old-price', '0'], ['prod-stock', '0']].forEach(([id, ph]) => { const e = $(id); if (e) { e.value = ''; e.placeholder = ph; } });
   const desc = root.querySelector('textarea'); desc.value = '';
-  const photos = $$(root, 'section').find((s) => /Фотографии/.test(s.textContent)); photos?.querySelectorAll('img').forEach((i) => i.closest('div').remove());
 
-  const aside = root.querySelector('aside'), pv = leaves(aside).filter((n) => n.textContent.trim() && !/^(ПРЕДПРОСМОТР|Опубликовать|Сохранить)/.test(n.textContent.trim()) && n.tagName === 'SPAN');
-  const pim = aside.querySelector('img'); if (pim) pim.src = PH;
-  const [badge, pname, pprice, psub] = [pv[0], pv[1], pv[2], pv[3]];
+  // фото: одна обложка
+  const photos = $$(root, 'section').find((s) => /Фотографии/.test(s.textContent)); let photo = null;
+  if (photos) {
+    const ttl = leaves(photos).find((n) => /Фотографии/.test(n.textContent)); if (ttl) ttl.textContent = 'Фото товара';
+    photos.querySelectorAll('img').forEach((i) => (i.parentElement.querySelectorAll('img').length > 1 || i.parentElement.querySelector('button') ? i : i.closest('div')).remove());
+    const pick = document.createElement('input'); pick.type = 'file'; pick.accept = 'image/*'; pick.hidden = true; photos.append(pick);
+    const view = new Image(); view.className = 'w-24 h-24 rounded object-cover border border-outline-variant'; view.alt = 'Фото товара'; view.hidden = true; photos.append(view);
+    const btn = $$(photos, 'button')[0] ?? photos.appendChild(Object.assign(document.createElement('button'), { type: 'button', className: 'self-start px-gutter-lg py-gutter-sm rounded border border-outline-variant font-label text-label-md', textContent: 'Выбрать фото' }));
+    btn.onclick = (e) => { e.preventDefault(); pick.click(); };
+    pick.onchange = () => { if (!pick.files[0]) return; photo = pick.files[0]; view.src = URL.createObjectURL(photo); view.hidden = false; const p = root.querySelector('aside img'); if (p) p.src = view.src; };
+  }
+
+  const aside = root.querySelector('aside'), pv = aside ? leaves(aside).filter((n) => n.textContent.trim() && !/^(ПРЕДПРОСМОТР|Опубликовать|Сохранить)/.test(n.textContent.trim()) && n.tagName === 'SPAN') : [];
+  const pim = aside?.querySelector('img'); if (pim) pim.src = PH;
+  const [badge, pname, pprice, psub] = pv, m12 = leaves(root).find((n) => /^Рассрочка 0-0-12 \(/.test(n.textContent.trim()));
   const draw = () => {
     if (pname) pname.textContent = $('prod-title').value || 'Название товара';
     const p = num($('prod-price').value); if (pprice) pprice.textContent = `${fmt(p)} ₸`;
     if (psub) psub.textContent = p ? `${fmt(p / 12)} ₸ × 12 мес` : '—';
-    if (badge) badge.textContent = '0-0-12';
+    if (badge) badge.textContent = '0-0-12'; if (m12) m12.textContent = p ? `Рассрочка 0-0-12 (${fmt(p / 12)} ₸/мес)` : 'Рассрочка 0-0-12';
   };
   ['prod-title', 'prod-price'].forEach((id) => $(id).addEventListener('input', draw)); draw();
 
+  let busy = false;
   const save = async (draft) => {
     const title = $('prod-title').value.trim(), price = num($('prod-price').value), stock = num($('prod-stock').value);
-    if (title.length < 3) return toast('Введите название товара');
+    if (busy) return; if (title.length < 3) return toast('Введите название товара');
     if (!price) return toast('Укажите цену');
-    const months = $$(root, 'form input[type=checkbox]').map((i) => [i, i.closest('label')?.textContent.match(/Рассрочка 0-0-(\d+)/)]).filter(([i, m]) => m && i.checked).map(([, m]) => Number(m[1]));
-    const { data: p, error } = await supabase.from('products').insert({ name: title, brand: $('prod-brand').value.trim() || null, sku: $('prod-sku').value.trim() || null, category_id: Number($('prod-cat').value) || null, description: desc.value.trim() || null }).select('id').single();
-    if (error) return toast(error.code === '23505' ? 'Такой артикул уже есть' : 'Не удалось сохранить товар');
-    const { error: e2 } = await supabase.from('offers').insert({ product_id: p.id, seller_id: c.seller.id, price, old_price: num($('prod-old-price').value) || null, stock, installment_months: months, active: !draft });
-    if (e2) return toast('Товар создан, но не удалось задать цену');
-    toast(draft ? 'Черновик сохранён' : 'Товар опубликован'); location.hash = '#/seller-catalog';
+    busy = true;
+    try {
+      let image = null; if (photo) { try { image = await sendPhoto(photo); } catch { return toast('Фото не загрузилось. Выберите другое фото'); } }
+      const months = $$(root, 'input[type=checkbox]').map((i) => [i, i.closest('label')?.textContent.match(/Рассрочка 0-0-(\d+)/)]).filter(([i, m]) => m && i.checked).map(([, m]) => Number(m[1]));
+      const { data: p, error } = await supabase.from('products').insert({ name: title, brand: val('prod-brand'), sku: val('prod-sku'), category_id: Number($('prod-cat').value) || null, description: desc.value.trim() || null, image }).select('id').single();
+      if (error) return toast(error.code === '23505' ? 'Такой артикул уже есть' : 'Не удалось сохранить товар');
+      const { error: e2 } = await supabase.from('offers').insert({ product_id: p.id, seller_id: c.seller.id, price, old_price: num($('prod-old-price')?.value) || null, stock, installment_months: months, active: !draft });
+      if (e2) return toast('Товар создан, но не удалось задать цену');
+      toast(draft ? 'Черновик сохранён' : 'Товар опубликован'); location.hash = '#/seller-catalog';
+    } finally { busy = false; }
   };
-  root.querySelector('form').addEventListener('submit', (e) => e.preventDefault());
-  $$(root, 'aside button').forEach((b) => { const t = b.textContent.trim(); if (/^Опубликовать/.test(t)) b.onclick = (e) => { e.preventDefault(); save(false); }; if (/^Сохранить/.test(t)) b.onclick = (e) => { e.preventDefault(); save(true); }; });
+  root.querySelector('form')?.addEventListener('submit', (e) => e.preventDefault());
+  $$(root, 'button').forEach((b) => { const t = b.textContent.trim(); if (/^Опубликовать/.test(t)) b.onclick = (e) => { e.preventDefault(); save(false); }; if (/^Сохранить/.test(t)) b.onclick = (e) => { e.preventDefault(); save(true); }; });
 }
 
 // ---------- Каталог продавца ----------
@@ -171,6 +208,20 @@ export async function hydrateSellerCatalog(root) {
   const c = await ctx(root, 'catalog'); if (!c) return;
   const { data, error } = await supabase.from('offers').select('id,price,stock,active,installment_months,products(name,sku,image)').eq('seller_id', c.seller.id).order('price', { ascending: false });
   if (error) return;
+  if (!root.querySelector('tbody')) {           // телефон: карточки вместо таблицы
+    const list = data ?? [], sec = $$(root, 'main section').find((s) => s.querySelector('img')), first = sec.children[0], chips = $$(root, 'button').filter((b) => /^(Все|В наличии|Мало) \(/.test(b.textContent.trim()));
+    sec.replaceChildren(...(list.length ? list.map((o) => {
+      const r = first.cloneNode(true), p = o.products ?? {}, l = L(r).filter((n) => n.tagName !== 'BUTTON'), im = r.querySelector('img'); im.src = img(p.image); im.alt = p.name;
+      l[0].textContent = p.name; l[1].textContent = `${p.sku ? p.sku + ' • ' : ''}${fmt(o.price)} ₸`; l[2].textContent = o.stock > 0 ? `${STOCK(o.stock)}: ${o.stock} шт` : 'Нет на складе'; l[3].textContent = o.stock;
+      r.querySelectorAll('button').forEach((b) => { b.dataset.oid = o.id; b.dataset.q = o.stock; b.dataset.stock = /^[-−]$/.test(b.textContent.trim()) ? 'dec' : 'inc'; });
+      const lab = document.createElement('label'); lab.className = 'flex items-center gap-gutter-sm font-label text-label-md text-on-surface-variant'; lab.innerHTML = '<input type="checkbox" class="rounded border-outline text-secondary"><span>Показывать на витрине</span>'; const cb = lab.querySelector('input'); cb.checked = o.active; cb.dataset.oid = o.id; r.append(lab);
+      r.dataset.st = STOCK(o.stock); return r;
+    }) : [empty('Товаров пока нет. Нажмите «+ Товар»')]));
+    const on = chips[0]?.className, off = chips[1]?.className, pick = (k) => [...sec.children].forEach((r) => (r.hidden = k !== 'Все' && r.dataset.st !== k));
+    chips.forEach((b) => { const k = b.textContent.trim().replace(/ \(.*$/, ''); b.textContent = `${k} (${k === 'Все' ? list.length : list.filter((o) => STOCK(o.stock) === k).length})`; b.onclick = () => { chips.forEach((x) => (x.className = x === b ? on : off)); pick(k); }; });
+    const q = root.querySelector('input[type=search]'); if (q) q.oninput = () => [...sec.children].forEach((r) => (r.hidden = !r.textContent.toLowerCase().includes(q.value.toLowerCase())));
+    return;
+  }
   const tbody = root.querySelector('tbody'), tpl = byStatus([...tbody.rows], (r) => r.cells[4].textContent.trim()), first = tbody.rows[0];
   const list = data ?? [];
   tbody.replaceChildren(...(list.length ? list.map((o) => {

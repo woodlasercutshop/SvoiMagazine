@@ -7,6 +7,16 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY;
 // Без ключей приложение работает в «демо-режиме» (макеты без БД)
 export const supabase = url && key ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } }) : null;
 
+// Фото товара: картинка уменьшается на устройстве и уходит на сервер. В базе лежит короткий адрес.
+export const fileUrl = (p) => `${url}/${p}`;
+export async function sendPhoto(file) {
+  const pic = await createImageBitmap(file), k = Math.min(1, 1200 / Math.max(pic.width, pic.height)), c = document.createElement('canvas');
+  c.width = Math.round(pic.width * k); c.height = Math.round(pic.height * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(pic, 0, 0, c.width, c.height);
+  const b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)), name = `${crypto.randomUUID()}.jpg`, { data } = await supabase.auth.getSession();
+  const r = await fetch(`${url}/storage/v1/object/photos/${name}`, { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${data.session?.access_token}`, 'Content-Type': 'image/jpeg' }, body: b });
+  if (!r.ok) throw new Error('photo'); return `storage/v1/object/public/photos/${name}`;
+}
+
 export const getUser = async () => (supabase ? (await supabase.auth.getUser()).data.user : null);
 
 export async function findProduct(name) {
