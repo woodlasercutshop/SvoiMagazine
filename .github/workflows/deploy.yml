@@ -16,8 +16,9 @@ jobs:
       - run: npm run build
         env:
           BASE: /${{ github.event.repository.name }}/
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+          # Старый адрес работает с базой на домашнем сервере. Ключ открытый, прав не даёт.
+          VITE_SUPABASE_URL: https://admin-home-pc.tail1934ef.ts.net:10000/SvoiMagazine
+          VITE_SUPABASE_ANON_KEY: home
       # Страницы для домашнего сервера: отдельная ветка home-pages. Сервер забирает её сам.
       - run: npx vite build --outDir home-dist
         env:
