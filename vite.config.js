@@ -28,6 +28,7 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,webp,png,svg}'],
+        navigateFallbackDenylist: [/\.apk$/], // Ссылка на приложение Android скачивает файл, а не открывает страницу.
         runtimeCaching: [
           { urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i, handler: 'StaleWhileRevalidate', options: { cacheName: 'fonts' } },
           { urlPattern: /^https:\/\/lh3\.googleusercontent\.com\/.*/i, handler: 'CacheFirst', options: { cacheName: 'remote-img', expiration: { maxEntries: 60, maxAgeSeconds: 2592000 }, cacheableResponse: { statuses: [0, 200] } } }
